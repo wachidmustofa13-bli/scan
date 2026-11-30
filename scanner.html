@@ -33,6 +33,15 @@
   .msg { font-size: 13px; color: #CECBF6; min-height: 18px; line-height: 1.4; }
   .msg.bad { color: #F7C1C1; }
   .torch { display: none; }
+  .go { display: none; position: fixed; inset: 0; z-index: 10; background: #14122b; text-align: center;
+    flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
+  .go b { font-size: 26px; font-weight: 500; }
+  .go span { font-size: 14px; color: #CECBF6; }
+  .go a { display: none; margin-top: 8px; padding: 12px 22px; border-radius: 10px; background: #EF9F27;
+    color: #412402; font-weight: 500; text-decoration: none; }
+  .spin { width: 42px; height: 42px; border: 4px solid rgba(255,255,255,.25); border-top-color: #FAC775;
+    border-radius: 50%; animation: rot 0.9s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -51,6 +60,13 @@
       <button type="button" class="primary" id="go">Cari</button>
     </div>
   </div>
+</div>
+
+<div class="go" id="go-ov">
+  <div class="spin"></div>
+  <b id="go-code"></b>
+  <span>Terbaca. Membuka hasil di dashboard...<br>Tunggu beberapa detik, jangan ditutup.</span>
+  <a id="go-link" href="#">Buka hasil sekarang</a>
 </div>
 
 <script>
@@ -91,6 +107,10 @@ function goBack(code) {
   stopCamera();
   var url = BACK;
   if (code) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'ops=' + encodeURIComponent(code);
+  $('go-code').textContent = code || '';
+  $('go-ov').style.display = 'flex';
+  $('go-link').href = url;
+  setTimeout(function () { $('go-link').style.display = 'inline-block'; }, 8000);   // kalau lambat, beri tombol manual
   location.href = url;
 }
 
