@@ -37,6 +37,9 @@
     border-bottom: 1px solid #e2e0d8; }
   .rw span:first-child { color: #6b6a65; flex: none; }
   .rw span:last-child { text-align: right; word-break: break-word; }
+  .rw .cat { display: inline-block; padding: 2px 10px; border-radius: 8px; font-size: 13px; }
+  .rw .cat-b { background: #E6F1FB; color: #0C447C; border: 1px solid #85B7EB; }
+  .rw .cat-y { background: #FAEEDA; color: #633806; border: 1px solid #EF9F27; }
   .flag { border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.45; background: #FCEBEB; color: #791F1F; }
   .flag button { margin-top: 10px; height: 38px; padding: 0 14px; font-size: 14px; border-radius: 8px; cursor: pointer;
     border: 1px solid #791F1F; background: #fff; color: #791F1F; display: block; }
@@ -183,10 +186,19 @@ function setData(obj) {
   if (!obj || !obj.rows) return;
   var map = {};
   obj.rows.forEach(function (r) { var k = String(r[0]).toLowerCase(); if (!map[k]) map[k] = r; });
-  DATA = { day: obj.day, at: obj.at, rows: obj.rows, map: map };
+  var total = obj.rows.length, prevDay = '';
+  if (obj.prev && obj.prev.rows) {            // hari sebelumnya: hanya dipakai kalau OPS ID tidak ada di hari ini
+    prevDay = obj.prev.day;
+    obj.prev.rows.forEach(function (r) {
+      var k = String(r[0]).toLowerCase();
+      if (!map[k]) { var c = r.slice(0, 9); c[9] = obj.prev.day; map[k] = c; }
+    });
+    total += obj.prev.rows.length;
+  }
+  DATA = { day: obj.day, prevDay: prevDay, at: obj.at, rows: obj.rows, map: map };
   $('app').className = 'app has-data';
-  $('snap-a').textContent = 'Data ' + fmtDate(obj.day) + ' · per ' + (obj.at || '-');
-  $('snap-b').textContent = obj.rows.length + ' OPS';
+  $('snap-a').textContent = 'Data ' + fmtDate(obj.day) + (prevDay ? ' + ' + fmtDate(prevDay) : '') + ' · per ' + (obj.at || '-');
+  $('snap-b').textContent = total + ' OPS';
 }
 
 function fmtDate(t) {
@@ -219,7 +231,7 @@ function lookup(text) {
   box.innerHTML = '';
   if (!r) {
     var f = document.createElement('div'); f.className = 'flag';
-    f.textContent = 'OPS ID "' + raw + '" tidak ditemukan di data ' + fmtDate(DATA.day) + '.';
+    f.textContent = 'OPS ID "' + raw + '" tidak ditemukan di data ' + fmtDate(DATA.day) + (DATA.prevDay ? ' dan ' + fmtDate(DATA.prevDay) : '') + '.';
     var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Cek di dashboard';
     b.addEventListener('click', function () { goDashboard(raw); });
     f.appendChild(b);
@@ -231,12 +243,18 @@ function lookup(text) {
   st.textContent = r[5] ? r[5] : 'Belum mengisi';
   st.style.background = r[5] ? (STATUS_COLOR[r[5]] || '#5F5E5A') : '#5F5E5A';
   box.appendChild(st);
+  if (r[9]) box.appendChild(rw('Tanggal', 'Hari sebelumnya · ' + fmtDate(r[9])));
   box.appendChild(rw('OPS ID', r[0]));
   box.appendChild(rw('Nama', r[1]));
   box.appendChild(rw('Vendor / Team', (r[2] || '-') + ' / ' + (r[3] || '-')));
   box.appendChild(rw('Jam masuk', r[4]));
   box.appendChild(rw('Roster', r[6]));
-  box.appendChild(rw('Catatan form health', r[7]));
+  var cr = rw('Catatan form health', r[7]);
+  if (r[7] && r[8]) {                         // form dari tanggal lain: biru = sebelumnya, kuning = berikutnya
+    var cv = cr.lastChild;
+    cv.className = 'cat ' + (r[8] === 'sebelum' ? 'cat-b' : 'cat-y');
+  }
+  box.appendChild(cr);
   box.scrollTop = 0;
 }
 
