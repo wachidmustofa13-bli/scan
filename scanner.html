@@ -28,6 +28,10 @@
   .snap { display: none; flex: none; background: #1f1c3d; padding: 7px 16px; font-size: 12px; color: #CECBF6;
     justify-content: space-between; gap: 10px; }
   .has-data .snap { display: flex; }
+  .days { display: none; flex: none; gap: 8px; padding: 8px 16px; background: #1f1c3d; border-top: 1px solid #2f2b5c; }
+  .has-data .days { display: flex; }
+  .days button { flex: 1; height: 38px; font-size: 14px; border-radius: 8px; border: 1px solid #4a4580; background: #2a2650; color: #CECBF6; cursor: pointer; }
+  .days button.on { background: #EF9F27; border-color: #EF9F27; color: #412402; font-weight: 500; }
   .result { display: none; flex: 1; min-height: 0; overflow-y: auto; background: #fff; color: #1f1e1b; padding: 12px 16px; }
   .has-data .result { display: block; }
   .empty { color: #6b6a65; font-size: 14px; padding: 18px 0; text-align: center; }
@@ -74,6 +78,7 @@
     <div class="hint">Arahkan kamera ke QR atau barcode OPS ID</div>
   </div>
   <div class="snap"><span id="snap-a"></span><span id="snap-b"></span></div>
+  <div class="days" id="days"></div>
   <div class="result" id="result"><div class="empty">Hasil scan akan tampil di sini.</div></div>
   <div class="panel">
     <div class="msg" id="msg">Membuka kamera...</div>
@@ -121,7 +126,7 @@ function backOk() {
 
 var stream = null, timer = null, busy = false, done = false, det = null;
 var DATA = null;                    // { day, at, rows, map }
-var lastCode = '', lastCodeAt = 0;
+var lastCode = '', lastCodeAt = 0, lastQuery = '';
 
 function say(t, bad) { $('msg').textContent = t || ''; $('msg').className = 'msg' + (bad ? ' bad' : ''); }
 
@@ -182,23 +187,42 @@ function readHash() {
   return unpack(m[1]).catch(function () { return null; });
 }
 
+function mapOf(rows) {
+  var m = {};
+  rows.forEach(function (r) { var k = String(r[0]).toLowerCase(); if (!m[k]) m[k] = r; });
+  return m;
+}
+
 function setData(obj) {
   if (!obj || !obj.rows) return;
-  var map = {};
-  obj.rows.forEach(function (r) { var k = String(r[0]).toLowerCase(); if (!map[k]) map[k] = r; });
-  var total = obj.rows.length, prevDay = '';
-  if (obj.prev && obj.prev.rows) {            // hari sebelumnya: hanya dipakai kalau OPS ID tidak ada di hari ini
-    prevDay = obj.prev.day;
-    obj.prev.rows.forEach(function (r) {
-      var k = String(r[0]).toLowerCase();
-      if (!map[k]) { var c = r.slice(0, 9); c[9] = obj.prev.day; map[k] = c; }
-    });
-    total += obj.prev.rows.length;
-  }
-  DATA = { day: obj.day, prevDay: prevDay, at: obj.at, rows: obj.rows, map: map };
+  var days = [], today = 0;
+  if (obj.prev && obj.prev.rows) days.push({ day: obj.prev.day, label: 'Kemarin', rows: obj.prev.rows, map: mapOf(obj.prev.rows) });
+  today = days.length;
+  days.push({ day: obj.day, label: 'Hari ini', rows: obj.rows, map: mapOf(obj.rows) });
+  if (obj.next && obj.next.rows) days.push({ day: obj.next.day, label: 'Besok', rows: obj.next.rows, map: mapOf(obj.next.rows) });
+  DATA = { at: obj.at, days: days, sel: today };
   $('app').className = 'app has-data';
-  $('snap-a').textContent = 'Data ' + fmtDate(obj.day) + (prevDay ? ' + ' + fmtDate(prevDay) : '') + ' · per ' + (obj.at || '-');
-  $('snap-b').textContent = total + ' OPS';
+  var box = $('days');
+  box.innerHTML = '';
+  days.forEach(function (d, i) {
+    var b = document.createElement('button'); b.type = 'button';
+    b.textContent = d.label + ' · ' + fmtDate(d.day).slice(0, 5);
+    b.addEventListener('click', function () { selectDay(i); });
+    box.appendChild(b);
+  });
+  box.style.display = days.length > 1 ? '' : 'none';
+  selectDay(today, true);
+}
+
+// Pilih tanggal yang dicari. Hasil scan hanya dicari di tanggal ini.
+function selectDay(i, quiet) {
+  if (!DATA || !DATA.days[i]) return;
+  DATA.sel = i;
+  var d = DATA.days[i];
+  Array.prototype.forEach.call($('days').children, function (b, j) { b.className = j === i ? 'on' : ''; });
+  $('snap-a').textContent = 'Data ' + fmtDate(d.day) + ' · per ' + (DATA.at || '-');
+  $('snap-b').textContent = d.rows.length + ' OPS';
+  if (!quiet && lastQuery) lookup(lastQuery);   // ulangi pencarian terakhir di tanggal yang baru dipilih
 }
 
 function fmtDate(t) {
@@ -221,17 +245,24 @@ function rw(label, value) {
 function lookup(text) {
   var raw = String(text || '').trim();
   if (!raw) return;
-  var key = raw.toLowerCase();
-  var r = DATA.map[key];
+  var cur = DATA.days[DATA.sel], key = raw.toLowerCase();
+  var r = cur.map[key];
   if (!r) {                                   // isi kode memuat teks lain: ambil OPS ID-nya
     var m = raw.match(/ops\s*\d+/i);
-    if (m) { key = m[0].replace(/\s+/g, '').toLowerCase(); r = DATA.map[key]; raw = m[0].replace(/\s+/g, ''); }
+    if (m) { key = m[0].replace(/\s+/g, '').toLowerCase(); r = cur.map[key]; raw = m[0].replace(/\s+/g, ''); }
   }
+  lastQuery = raw;
   var box = $('result');
   box.innerHTML = '';
   if (!r) {
     var f = document.createElement('div'); f.className = 'flag';
-    f.textContent = 'OPS ID "' + raw + '" tidak ditemukan di data ' + fmtDate(DATA.day) + (DATA.prevDay ? ' dan ' + fmtDate(DATA.prevDay) : '') + '.';
+    f.textContent = 'OPS ID "' + raw + '" tidak ditemukan di data ' + fmtDate(cur.day) + '.';
+    DATA.days.forEach(function (d, j) {
+      if (j === DATA.sel || !d.map[key]) return;
+      var o = document.createElement('button'); o.type = 'button'; o.textContent = 'Ada di ' + d.label.toLowerCase() + ' (' + fmtDate(d.day).slice(0, 5) + ') · lihat';
+      o.addEventListener('click', function () { selectDay(j, true); lookup(raw); });
+      f.appendChild(o);
+    });
     var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Cek di dashboard';
     b.addEventListener('click', function () { goDashboard(raw); });
     f.appendChild(b);
@@ -243,7 +274,7 @@ function lookup(text) {
   st.textContent = r[5] ? r[5] : 'Belum mengisi';
   st.style.background = r[5] ? (STATUS_COLOR[r[5]] || '#5F5E5A') : '#5F5E5A';
   box.appendChild(st);
-  if (r[9]) box.appendChild(rw('Tanggal', 'Hari sebelumnya · ' + fmtDate(r[9])));
+  box.appendChild(rw('Tanggal', cur.label + ' · ' + fmtDate(cur.day)));
   box.appendChild(rw('OPS ID', r[0]));
   box.appendChild(rw('Nama', r[1]));
   box.appendChild(rw('Vendor / Team', (r[2] || '-') + ' / ' + (r[3] || '-')));
